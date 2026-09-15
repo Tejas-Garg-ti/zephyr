@@ -41,6 +41,14 @@
  */
 #define AM13_RESET(bank, bit) ((bank) + (bit))
 
+/* NOTE-MT: added because am13e23019.dtsi references these but the header did not define them (build failed with
+ * "expected number or parenthesized expression"). Bit offsets from SYSCTL_RSTCTL_ASSERT_MCPERIPH_RESETASSERT_CMPSSn_OFS
+ * in the AM13 SDK hw_sysctl.h (8..11). */
+#define AM13_RESET_CMPSS0 AM13_RESET(AM13_RESET_MCPERIPH, 8)
+#define AM13_RESET_CMPSS1 AM13_RESET(AM13_RESET_MCPERIPH, 9)
+#define AM13_RESET_CMPSS2 AM13_RESET(AM13_RESET_MCPERIPH, 10)
+#define AM13_RESET_CMPSS3 AM13_RESET(AM13_RESET_MCPERIPH, 11)
+
 /** @} */
 
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_RESET_TI_AM13_RESET_H_ */
