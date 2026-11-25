@@ -26,6 +26,12 @@
 		zephyr,console = &unicomm4_uart;
 	};
 
+	zephyr,user {
+		dac = <&dac0>;
+		dac-channel-id = <0>;
+		dac-resolution = <12>;
+	};
+
 	aliases {
 		led0 = &led0;
 		led1 = &led1;
@@ -90,5 +96,13 @@
 	current-speed = <115200>;
 	pinctrl-0 = <&uc4_tx_sda_pico_pa0 &uc4_rx_scl_sclk_pa1>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&dac0 {
+	status = "okay";
+};
+
+&dac1 {
 	status = "okay";
 };

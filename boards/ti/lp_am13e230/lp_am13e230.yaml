@@ -10,6 +10,7 @@ supported:
   - adc
   - gpio
   - hwinfo
+  - dac
   - watchdog
   - opamp
   - uart
