@@ -14,6 +14,8 @@
 
 &xbar_pwm {
 	status = "okay";
+	/* Invert TRIP1 and TRIP3 (bits 0 and 2 of PWMXBAROUTINVERT). */
+	ti,invert-trips = <1 3>;
 };
 
 /* Replace the Input-XBAR consumer from lp_am13e230.overlay. */

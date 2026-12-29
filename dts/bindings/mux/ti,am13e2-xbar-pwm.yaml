@@ -38,6 +38,14 @@ properties:
       Power-enable this peripheral via SYSCTL.PWREN_*.
       Format: <&sysctl offset bit>.
 
+  ti,invert-trips:
+    type: array
+    description: |
+      1-based TRIP numbers (1-8, i.e. TRIP1..TRIP8) whose output is
+      inverted before reaching the MCPWM trip zone. Written once at init
+      to PWMXBAROUTINVERT (offset 0x30), bit (trip - 1). Absent means no
+      register write (reset default: no inversion).
+
 mux-control-cells:
   - select
 

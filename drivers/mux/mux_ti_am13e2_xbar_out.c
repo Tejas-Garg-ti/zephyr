@@ -53,6 +53,13 @@ LOG_MODULE_REGISTER(mux_ti_am13e2_xbar, CONFIG_MUX_LOG_LEVEL);
 #define AM13E2_XBAR_G0SEL_OFFSET 0x100U
 #define AM13E2_XBAR_G1SEL_OFFSET 0x104U
 
+/*
+ * Output-invert register, one bit per output/trip (SDK XBAROUTINVERT:
+ * PWMXBAROUTINVERT / OUTPUTXBAROUTINVERT, both at 0x30). Bit n-1 inverts
+ * TRIPn, so the DT property ti,invert-trips (1-based) maps to BIT(trip - 1).
+ */
+#define AM13E2_XBAR_OUTINVERT_OFFSET 0x30U
+
 #define AM13E2_XBAR_GSEL_ADDR(base, idx, group)                                                    \
 	((base) +                                                                                  \
 	 ((group) == AM13E2_XBAR_GROUP_G0 ? AM13E2_XBAR_G0SEL_OFFSET                               \
@@ -61,6 +68,8 @@ LOG_MODULE_REGISTER(mux_ti_am13e2_xbar, CONFIG_MUX_LOG_LEVEL);
 
 struct am13e2_xbar_config {
 	DEVICE_MMIO_ROM;
+	/* Bits to set in the OUTINVERT register at init; 0 when ti,invert-trips is absent. */
+	uint32_t invert_mask;
 #if defined(CONFIG_SYSCON)
 	const struct device *pwren_syscon;
 	uint32_t pwren_offset;
@@ -196,19 +205,25 @@ static int am13e2_xbar_pwren_enable(const struct am13e2_xbar_config *cfg)
 
 static int am13e2_xbar_init(const struct device *dev)
 {
-#if defined(CONFIG_SYSCON)
 	const struct am13e2_xbar_config *cfg = dev->config;
+#if defined(CONFIG_SYSCON)
 	int ret;
 
 	ret = am13e2_xbar_pwren_enable(cfg);
 	if (ret < 0) {
 		return ret;
 	}
-#else
-	ARG_UNUSED(dev);
 #endif
 
 	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
+
+	/* Only touch OUTINVERT when ti,invert-trips is present (PWM XBAR). */
+	if (cfg->invert_mask != 0U) {
+		uint32_t addr = DEVICE_MMIO_GET(dev) + AM13E2_XBAR_OUTINVERT_OFFSET;
+
+		sys_write32(sys_read32(addr) | cfg->invert_mask, addr);
+	}
+
 	return 0;
 }
 
@@ -226,11 +241,21 @@ static int am13e2_xbar_init(const struct device *dev)
 				 .pwren_bit = DT_INST_PHA(n, ti_pwren, bit),),                    \
 				(.has_pwren = false,))))
 
+/* 1-based TRIP number from ti,invert-trips to its OUTINVERT bit. */
+#define AM13E2_XBAR_INVERT_BIT(node_id, prop, idx)                                                 \
+	BIT(DT_PROP_BY_IDX(node_id, prop, idx) - 1U)
+
+#define AM13E2_XBAR_INVERT_MASK(n)                                                                 \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, ti_invert_trips),                                     \
+		    (DT_INST_FOREACH_PROP_ELEM_SEP(n, ti_invert_trips, AM13E2_XBAR_INVERT_BIT, (|))), \
+		    (0U))
+
 #define MUX_TI_AM13E2_XBAR_INIT(n)                                                                 \
 	static const struct am13e2_xbar_config AM13E2_XBAR_CFG_NAME(n) = {                     \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                              \
+		.invert_mask = AM13E2_XBAR_INVERT_MASK(n),                                         \
 		AM13E2_XBAR_PWREN_INIT(n)                                                          \
-	};                                                                                         \
+	};                                                                                      \
 	static struct am13e2_xbar_data AM13E2_XBAR_DATA_NAME(n);                                   \
 	DEVICE_DT_INST_DEFINE(n, am13e2_xbar_init, NULL, &AM13E2_XBAR_DATA_NAME(n),                \
 			      &AM13E2_XBAR_CFG_NAME(n), POST_KERNEL, CONFIG_MUX_INIT_PRIORITY,    \

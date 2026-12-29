@@ -56,6 +56,7 @@
 #define SYSCTL_XTALCR_OFFSET                 0x1474 /**< XTAL control */
 #define SYSCTL_X1CNT_OFFSET                  0x147C /**< X1 oscillator activity counter */
 #define SYSCTL_CMPSSCTL_OFFSET               0x1480 /**< CMPSS control (low DAC output enables) */
+#define SYSCTL_CMPHPMXSEL_OFFSET             0x1444 /**< CMPSS high comparator positive input mux (3 bits per CMPSS module) */
 #endif
 
 #define SYSCTL_ANAREFCTL_OFFSET 0x1488 /**< Analog reference select (AM13) */

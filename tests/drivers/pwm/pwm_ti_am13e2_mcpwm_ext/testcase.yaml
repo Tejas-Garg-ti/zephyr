@@ -1,0 +1,11 @@
+tests:
+  drivers.pwm.ti_am13e2_mcpwm_ext:
+    tags:
+      - drivers
+      - pwm
+    platform_allow:
+      - lp_am13e230
+    integration_platforms:
+      - lp_am13e230
+    build_only: true
+    depends_on: pwm

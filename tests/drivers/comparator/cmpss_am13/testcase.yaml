@@ -1,0 +1,9 @@
+tests:
+  drivers.comparator.cmpss_am13:
+    platform_allow:
+      - lp_am13e230
+    integration_platforms:
+      - lp_am13e230
+    tags:
+      - drivers
+      - comparator

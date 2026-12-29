@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Hardware-triggered sequence of the TI HSADC. A child seq@N of a
+  ti,mspm33-hsadc node programs SEQCONFIG(N) and the SOCs it covers. A sequence
+  only becomes active when it sets ti,trigger.
+
+compatible: "ti,mspm33-hsadc-seq"
+
+properties:
+  reg:
+    type: array
+    required: true
+    description: Sequencer index N (SEQCONFIG(N)), 0..3.
+
+  ti,trigger:
+    type: int
+    description: |
+      TRIGSEL value (SEQCONFIG[TRIGSEL], 5 bits): source that starts the
+      sequence. Example 22 = PWM4_SOCA. The enum values are UNVERIFIED, see
+      PORTING_PLAN.md questions.
+
+  ti,acqps:
+    type: int
+    default: 0
+    description: |
+      Acquisition window for the sequence, written to SEQCONFIG[ACQPS] (8 bits).
+
+  ti,sample-cap-reset:
+    type: boolean
+    description: |
+      Enable the sample-capacitor reset for this sequence. The bit written is
+      SAMPCAPRESETDISABLE (bit 9), so the reset is enabled when this is set.
+      UNVERIFIED polarity, see PORTING_PLAN.md questions.
+
+  ti,start-soc:
+    type: int
+    default: 0
+    description: First SOC index of the sequence (SEQCONFIG[SEQSTART], 0..15).
+
+  ti,num-soc:
+    type: int
+    required: true
+    description: Number of SOCs in the sequence. Must match ti,soc-channels.
+
+  ti,soc-channels:
+    type: array
+    required: true
+    description: |
+      Channel id (CHSEL) of each SOC of the sequence, in SOC order. The
+      length must equal ti,num-soc.

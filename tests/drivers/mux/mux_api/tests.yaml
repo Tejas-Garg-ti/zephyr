@@ -40,6 +40,7 @@ tests:
       # AM13E2_XBAR_IN_STATE(36, 1) and AM13E2_XBAR_IN_STATE(37, 1)
       - CONFIG_TEST_MUX_SET_VALUE_A=292
       - CONFIG_TEST_MUX_SET_VALUE_B=293
+      - CONFIG_TEST_MUX_AM13E2_DRIVE_CONST=y
   drivers.mux.am13e2_xbar_pwm:
     filter: dt_compat_enabled("ti,am13e2-xbar-pwm")
     platform_allow:
@@ -53,3 +54,5 @@ tests:
       - CONFIG_TEST_MUX_SET_VALUE_A=1
       - CONFIG_TEST_MUX_SET_VALUE_B=0
       - CONFIG_TEST_MUX_DISCONNECT_CLEARS=y
+      - CONFIG_TEST_MUX_AM13E2_INVERT_CHECK=y
+      - CONFIG_TEST_MUX_AM13E2_INVERT_EXPECT=0x5

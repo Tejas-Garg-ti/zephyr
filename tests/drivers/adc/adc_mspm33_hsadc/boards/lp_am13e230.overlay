@@ -1,0 +1,47 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ADC0 with one hardware-triggered sequencer (seq@0, PWM4_SOCA trigger) and
+ * ti,no-irq, so the application owns ADCINT1. The trigger and channel values
+ * are UNVERIFIED, see PORTING_PLAN.md questions.
+ */
+
+#include <dt-bindings/adc/adc.h>
+
+&vref0 {
+	regulator-uv = <3300000>;
+	status = "okay";
+};
+
+&adc0 {
+	vref = <&vref0>;
+	ti,clk-prescale-raw = <3>;
+	ti,no-irq;
+	ti,int1-soc = <1>;
+	ti,int1-continuous;
+	pinctrl-0 = <&analog_pa28 /* ADC0.11 */>;
+	pinctrl-names = "default";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	channel@b {
+		reg = <11>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_NANOSECONDS, 40)>;
+		zephyr,resolution = <12>;
+	};
+
+	seq@0 {
+		compatible = "ti,mspm33-hsadc-seq";
+		reg = <0>;
+		ti,trigger = <22>;
+		ti,acqps = <18>;
+		ti,sample-cap-reset;
+		ti,start-soc = <0>;
+		ti,num-soc = <2>;
+		ti,soc-channels = <11 11>;
+	};
+};

@@ -43,6 +43,49 @@ properties:
       resulting ADC clock must stay within the limits given in the device data
       sheet.
 
+  ti,clk-prescale-raw:
+    type: int
+    enum: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    description: |
+      Raw ADCCTL2.PRESCALE field value. Overrides ti,clk-prescale when present.
+      Odd values select the half-step divisions, e.g. 3 selects /2.5.
+      UNVERIFIED encoding, see PORTING_PLAN.md questions.
+
+  ti,int1-soc:
+    type: int
+    enum: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    description: |
+      ADCINT1 end-of-conversion source: the SOC whose completion raises ADCINT1
+      (ADCINTSEL.INT1SEL). When omitted, the driver keeps the sequence-based
+      setting of adc_read().
+
+  ti,int1-continuous:
+    type: boolean
+    description: |
+      ADCINT1 continues to interrupt on every EOC event (ADCINTSEL.INT1CONT)
+      instead of once per flag clear.
+
+  ti,int1-late-pulse:
+    type: boolean
+    description: |
+      Clear INTPULSEPOS so ADCINT1 is raised at the late position. The default
+      (property absent) keeps the existing INTPULSEPOS = 1 behaviour.
+      UNVERIFIED polarity, see PORTING_PLAN.md questions.
+
+  ti,no-irq:
+    type: boolean
+    description: |
+      The application owns the ADCINT1 interrupt. The driver does not connect
+      or enable the IRQ, and adc_read() returns -ENOTSUP for this instance.
+      Use ti_hsadc_result_raw() and ti_hsadc_int_clear() from
+      <zephyr/drivers/adc/adc_mspm33_hsadc.h> instead.
+
+  "#address-cells":
+    const: 1
+
+  "#size-cells":
+    const: 0
+
   ti,num-channels:
     type: int
     default: 32

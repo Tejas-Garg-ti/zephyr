@@ -122,3 +122,22 @@ properties:
     description: |
       Clear the latched digital filter output on the MCPWMSYNCPER event
       selected by ti,pwm-sync-source.
+
+  ti,positive-input:
+    type: int
+    min: 0
+    max: 7
+    description: |
+      Source of the positive (non-inverting) input, written to the 3-bit
+      CMPnHPMXSEL field of the SYSCTL CMPHPMXSEL register, where n is the
+      CMPSS module (0 to 3) of the parent node. The valid values are
+      device specific, see the pinmux diagram in the TRM. The register is
+      shared by all comparators and is updated with a read-modify-write
+      under the lock of the SYSCTL syscon. Requires ti,sysctl. If absent,
+      CMPHPMXSEL is not modified.
+
+  ti,sysctl:
+    type: phandle
+    description: |
+      SYSCTL syscon node that holds the CMPHPMXSEL register. Required when
+      ti,positive-input is set, not used otherwise.

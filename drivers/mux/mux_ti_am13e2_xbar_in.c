@@ -77,12 +77,21 @@ static int am13e2_xbar_set(const struct device *dev, const struct mux_control *c
 		return -EINVAL;
 	}
 
+	addr = base + AM13E2_XBAR_IN_CHANNEL_SELECT_OFFSET(channel);
+
+	/* Constant drive levels have no GPIO behind them: no RAW_INPUTSELECT. */
+	if (pin == AM13E2_XBAR_IN_DRIVE_HIGH || pin == AM13E2_XBAR_IN_DRIVE_LOW) {
+		sys_write32(pin, addr);
+		LOG_DBG("xbar channel=%u driven %s", channel,
+			pin == AM13E2_XBAR_IN_DRIVE_HIGH ? "high" : "low");
+		return 0;
+	}
+
 	if (port >= AM13E2_XBAR_IN_NUM_PORTS) {
 		LOG_ERR("gpio %u has no RAW_INPUTSELECT port", pin);
 		return -EINVAL;
 	}
 
-	addr = base + AM13E2_XBAR_IN_CHANNEL_SELECT_OFFSET(channel);
 	sys_write32(pin, addr);
 
 	raw_addr = base + AM13E2_XBAR_IN_RAW_PORT_OFFSET(port);
@@ -120,6 +129,12 @@ static int am13e2_xbar_get_state(const struct device *dev, const struct mux_cont
 
 	addr = base + AM13E2_XBAR_IN_CHANNEL_SELECT_OFFSET(channel);
 	pin = sys_read32(addr) & 0xFFU;
+
+	/* Constant drive levels: report the reserved value, no RAW bit. */
+	if (pin == AM13E2_XBAR_IN_DRIVE_HIGH || pin == AM13E2_XBAR_IN_DRIVE_LOW) {
+		*state = AM13E2_XBAR_IN_STATE(pin, 0U);
+		return 0;
+	}
 
 	port = pin / AM13E2_XBAR_IN_GPIO_PER_PORT;
 	bit = pin % AM13E2_XBAR_IN_GPIO_PER_PORT;

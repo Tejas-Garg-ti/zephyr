@@ -1,0 +1,24 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		pwm-test = &mcpwm4;
+	};
+};
+
+&mcpwm4 {
+	status = "okay";
+	pinctrl-0 = <&mcpwm4_1a_pb3 &mcpwm4_1b_pa7 &mcpwm4_2a_pb1 &mcpwm4_2b_pa2
+		     &mcpwm4_3a_pb2 &mcpwm4_3b_pa25>;
+	pinctrl-names = "default";
+	ti,soca-source = <8>;
+	ti,soca-prescale = <1>;
+	ti,cmpc = <50>;
+	ti,aq-zro = "high";
+	ti,aq-cau = "low";
+	ti,aq-cbu = "high";
+	ti,aq-cbd = "low";
+};

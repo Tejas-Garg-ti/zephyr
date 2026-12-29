@@ -143,6 +143,89 @@ properties:
       - "period"
       - "zero-period"
 
+  ti,soca-source:
+    type: int
+    min: 0
+    max: 31
+    description: |
+      Start-of-conversion A source (SOCSEL.SOCA_SEL, 5-bit). Presence of
+      this property enables SOCA at init. 8 selects TBCTR_U_CMPC. Omit to
+      leave the SOC block untouched.
+
+  ti,soca-prescale:
+    type: int
+    min: 1
+    max: 7
+    default: 1
+    description: |
+      SOCA event prescale (SOCPERIOD.SOCA_PERIOD). Used only when
+      ti,soca-source is set. Encoding not yet confirmed against the TRM;
+      see QUESTIONS.
+
+  ti,cmpc:
+    type: int
+    min: 0
+    max: 65535
+    description: |
+      Initial CMPC/CMPCS value. Written at init only when present.
+
+  ti,aq-zro:
+    type: string
+    description: |
+      Custom action-qualifier for TBCTR = 0 (AQCTL ZRO). Presence of any
+      ti,aq-* property replaces the symmetric/polarity defaults on all
+      outputs. Absent fields default to "none".
+    enum:
+      - "none"
+      - "low"
+      - "high"
+      - "toggle"
+
+  ti,aq-prd:
+    type: string
+    description: Custom action-qualifier for TBCTR = TBPRD (AQCTL PRD).
+    enum:
+      - "none"
+      - "low"
+      - "high"
+      - "toggle"
+
+  ti,aq-cau:
+    type: string
+    description: Custom action on CMPA up-count (AQCTLA CAU). Output A.
+    enum:
+      - "none"
+      - "low"
+      - "high"
+      - "toggle"
+
+  ti,aq-cad:
+    type: string
+    description: Custom action on CMPA down-count (AQCTLA CAD). Output A.
+    enum:
+      - "none"
+      - "low"
+      - "high"
+      - "toggle"
+
+  ti,aq-cbu:
+    type: string
+    description: Custom action on CMPB up-count (AQCTLB CBU). Output B.
+    enum:
+      - "none"
+      - "low"
+      - "high"
+      - "toggle"
+
+  ti,aq-cbd:
+    type: string
+    description: Custom action on CMPB down-count (AQCTLB CBD). Output B.
+    enum:
+      - "none"
+      - "low"
+      - "high"
+      - "toggle"
+
   "#pwm-cells":
     const: 3
 

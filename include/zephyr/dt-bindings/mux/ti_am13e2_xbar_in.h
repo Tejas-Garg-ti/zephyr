@@ -23,6 +23,15 @@
 	(((pin) & AM13E2_XBAR_IN_PIN_MASK) |                                                       \
 	 (((raw) & AM13E2_XBAR_IN_RAW_MASK) << AM13E2_XBAR_IN_RAW_SHIFT))
 
+/*
+ * Reserved pseudo-pin values for the INPUTSELECT register (SDK
+ * DL_XBAR_DRIVE_HIGH / DL_XBAR_DRIVE_LOW, am13e230x dl_xbar.h). Writing one
+ * of these forces the channel to a constant level; no GPIO is routed and
+ * the RAW_INPUTSELECT bit (raw field) is ignored.
+ */
+#define AM13E2_XBAR_IN_DRIVE_HIGH 0xFEU
+#define AM13E2_XBAR_IN_DRIVE_LOW  0xFFU
+
 #define AM13E2_XBAR_IN_STATE_PIN(state) ((state) & AM13E2_XBAR_IN_PIN_MASK)
 #define AM13E2_XBAR_IN_STATE_RAW(state)                                                            \
 	(((state) >> AM13E2_XBAR_IN_RAW_SHIFT) & AM13E2_XBAR_IN_RAW_MASK)

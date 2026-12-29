@@ -11,9 +11,13 @@
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/comparator.h>
+#include <zephyr/drivers/comparator/comparator_am13_cmpss.h>
+#include <zephyr/drivers/syscon.h>
 #include <zephyr/irq.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
+
+#include <soc_sysctl.h>
 
 /* CMPSS_LITE register offsets, all registers are 16 bits wide */
 #define CMPSS_COMPCTL          0x00U
@@ -63,11 +67,24 @@
 /* CTRIPxFILCLKCTL2 */
 #define CMPSS_FILCLKCTL2_PRESCALEU GENMASK(7, 0)
 
+/* COMPDACxCTL, DAC value load select: 0 = on system clock, 1 = on MCPWMSYNCPER */
+#define CMPSS_COMPDACCTL_SWLOADSEL BIT(7)
+
+/* SYSCTL CMPHPMXSEL: 3 bits per CMPSS module, module n at bit 3 * n */
+#define CMPSS_HPMX_BITS      3U
+#define CMPSS_HPMX_MASK      GENMASK(CMPSS_HPMX_BITS - 1, 0)
+#define CMPSS_HPMX_MODULE(n) (((n) % 4U) * CMPSS_HPMX_BITS)
+
+/* Module instances are CMPSS0..CMPSS3, 4 KiB apart, from 0x40460000 */
+#define CMPSS_BASE_ADDR     0x40460000U
+#define CMPSS_MODULE_STRIDE 0x1000U
+
 #define CMPSS_HIGH 0U
 #define CMPSS_LOW  1U
 
 struct comparator_am13_cmpss_config {
 	DEVICE_MMIO_ROM;
+	const struct device *sysctl;
 	uint32_t filter_prescale;
 	uint16_t dac_value;
 	uint8_t comp;
@@ -77,6 +94,10 @@ struct comparator_am13_cmpss_config {
 	uint8_t filter_thresh;
 	uint8_t filter_input;
 	uint8_t sync_source;
+	uint8_t module;
+	uint8_t positive_input;
+	bool has_positive_input;
+	bool dac_load_sync;
 	bool pin_source;
 	bool invert;
 	bool async_path;
@@ -192,7 +213,21 @@ static int comparator_am13_cmpss_trigger_is_pending(const struct device *dev)
 	return reported ? 0 : 1;
 }
 
-static void comparator_am13_cmpss_configure(const struct device *dev)
+/*
+ * Select the positive input of the high comparator in the SYSCTL CMPHPMXSEL register.
+ * The register is shared by all CMPSS modules, the field of this module is changed with a
+ * read-modify-write under the lock of the syscon device.
+ */
+static int cmpss_set_positive_input(const struct device *dev)
+{
+	const struct comparator_am13_cmpss_config *config = dev->config;
+
+	return syscon_update_bits(config->sysctl, SYSCTL_CMPHPMXSEL_OFFSET,
+				  CMPSS_HPMX_MASK << CMPSS_HPMX_MODULE(config->module),
+				  (uint32_t)config->positive_input << CMPSS_HPMX_MODULE(config->module));
+}
+
+static int comparator_am13_cmpss_configure(const struct device *dev)
 {
 	const struct comparator_am13_cmpss_config *config = dev->config;
 	const mm_reg_t base = DEVICE_MMIO_GET(dev);
@@ -212,6 +247,26 @@ static void comparator_am13_cmpss_configure(const struct device *dev)
 	/* DAC sync source */
 	cmpss_update16(dacctl, CMPSS_COMPDACCTL_RAMPSOURCE,
 		       FIELD_PREP(CMPSS_COMPDACCTL_RAMPSOURCE, config->sync_source));
+
+	/*
+	 * ti,dac-load-sync: the SDK only defines SWLOADSEL for the high DAC control register, so the
+	 * bit is changed for the high comparator only, and only when the property is set.
+	 */
+	if (config->dac_load_sync && !low) {
+		cmpss_update16(dacctl, CMPSS_COMPDACCTL_SWLOADSEL, CMPSS_COMPDACCTL_SWLOADSEL);
+	}
+
+	/*
+	 * ti,positive-input selects the high comparator input, so it is only applied to the high
+	 * comparator node. CMPHPMXSEL is shared by the module, the field is changed with RMW.
+	 */
+	if (config->has_positive_input && !low) {
+		int ret = cmpss_set_positive_input(dev);
+
+		if (ret < 0) {
+			return ret;
+		}
+	}
 
 	/* a pin input does not use the DAC */
 	if (!config->pin_source) {
@@ -252,8 +307,40 @@ static int comparator_am13_cmpss_init(const struct device *dev)
 {
 	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
 
-	comparator_am13_cmpss_configure(dev);
+	return comparator_am13_cmpss_configure(dev);
+}
 
+int ti_cmpss_set_dac_high(const struct device *dev, uint16_t val)
+{
+	const struct comparator_am13_cmpss_config *config = dev->config;
+
+	if (cmpss_is_low(config)) {
+		return -EINVAL;
+	}
+	if (val >= BIT(12)) {
+		return -EINVAL;
+	}
+	if (config->pin_source) {
+		return -ENOTSUP;
+	}
+
+	sys_write16(val, cmpss_dacvals(dev));
+	return 0;
+}
+
+int ti_cmpss_get_filtered_status(const struct device *dev)
+{
+	const struct comparator_am13_cmpss_config *config = dev->config;
+	const mm_reg_t base = DEVICE_MMIO_GET(dev);
+	uint16_t sts = sys_read16(base + CMPSS_COMPSTS);
+	uint8_t shift = cmpss_is_low(config) ? CMPSS_COMPSTS_LOW_SHIFT : 0U;
+
+	return ((sts >> shift) & CMPSS_COMPSTS_STS) != 0U ? 1 : 0;
+}
+
+int ti_cmpss_clear_latch(const struct device *dev)
+{
+	cmpss_clear_latch(dev);
 	return 0;
 }
 
@@ -287,6 +374,13 @@ static DEVICE_API(comparator, comparator_am13_cmpss_api) = {
 		.filter_thresh = DT_INST_PROP(n, ti_filter_threshold) - 1,                         \
 		.filter_input = DT_INST_PROP_OR(n, ti_filter_external_input, 0),                   \
 		.sync_source = DT_INST_PROP(n, ti_pwm_sync_source),                                \
+		.sysctl = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, ti_sysctl),                         \
+				      (DEVICE_DT_GET(DT_INST_PHANDLE(n, ti_sysctl))),              \
+				      (NULL)),                                                     \
+		.module = (DT_REG_ADDR(CMPSS_PARENT(n)) - CMPSS_BASE_ADDR) / CMPSS_MODULE_STRIDE, \
+		.positive_input = DT_INST_PROP_OR(n, ti_positive_input, 0),                        \
+		.has_positive_input = DT_INST_NODE_HAS_PROP(n, ti_positive_input),                 \
+		.dac_load_sync = DT_PROP(CMPSS_PARENT(n), ti_dac_load_sync),                       \
 		.pin_source = DT_INST_ENUM_HAS_VALUE(n, ti_negative_input, pin),                   \
 		.invert = DT_INST_PROP(n, ti_invert_output),                                       \
 		.async_path = DT_INST_PROP(n, ti_async_path),                                      \

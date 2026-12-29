@@ -5,6 +5,7 @@ config COMPARATOR_AM13_CMPSS
 	bool "TI AM13 CMPSS comparator driver"
 	default y
 	depends on DT_HAS_TI_AM13_CMPSS_COMPARATOR_ENABLED
+	select SYSCON
 	help
 	  Enable driver for the comparators of the comparator subsystem
 	  (CMPSS) of Texas Instruments AM13 MCUs. The module is powered

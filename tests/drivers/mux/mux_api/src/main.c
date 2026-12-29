@@ -142,4 +142,45 @@ ZTEST(mux_api, test_disconnect)
 #endif
 }
 
+#if IS_ENABLED(CONFIG_TEST_MUX_AM13E2_DRIVE_CONST)
+#include <zephyr/dt-bindings/mux/ti_am13e2_xbar_in.h>
+
+ZTEST(mux_api, test_am13e2_drive_constant_readback)
+{
+	const struct mux_control *ctrl = MUX_CONTROL_DT_GET_BY_IDX(CONSUMER, 0);
+	uint32_t state;
+
+	/* Constant levels: no GPIO is routed, so only the pseudo-pin value
+	 * itself is stored and must read back unchanged.
+	 */
+	zassert_ok(mux_control_set(mux_dev, ctrl, AM13E2_XBAR_IN_DRIVE_HIGH),
+		   "set DRIVE_HIGH failed");
+	zassert_ok(mux_state_get(mux_dev, ctrl, &state), "get DRIVE_HIGH failed");
+	zassert_equal(state, AM13E2_XBAR_IN_DRIVE_HIGH,
+		      "DRIVE_HIGH should read back as 0xFE");
+
+	zassert_ok(mux_control_set(mux_dev, ctrl, AM13E2_XBAR_IN_DRIVE_LOW),
+		   "set DRIVE_LOW failed");
+	zassert_ok(mux_state_get(mux_dev, ctrl, &state), "get DRIVE_LOW failed");
+	zassert_equal(state, AM13E2_XBAR_IN_DRIVE_LOW,
+		      "DRIVE_LOW should read back as 0xFF");
+}
+#endif /* CONFIG_TEST_MUX_AM13E2_DRIVE_CONST */
+
+#if IS_ENABLED(CONFIG_TEST_MUX_AM13E2_INVERT_CHECK)
+#include <zephyr/sys/sys_io.h>
+
+/* PWMXBAROUTINVERT offset (SDK hw_xbar.h XBAR_PWMXBAROUTINVERT). */
+#define AM13E2_PWMXBAR_OUTINVERT_OFFSET 0x30U
+
+ZTEST(mux_api, test_am13e2_pwm_invert_readback)
+{
+	uint32_t reg = sys_read32(DT_REG_ADDR(DT_NODELABEL(xbar_pwm)) +
+				  AM13E2_PWMXBAR_OUTINVERT_OFFSET);
+
+	zassert_equal(reg & 0xFFU, CONFIG_TEST_MUX_AM13E2_INVERT_EXPECT,
+		      "PWMXBAROUTINVERT bits do not match ti,invert-trips");
+}
+#endif /* CONFIG_TEST_MUX_AM13E2_INVERT_CHECK */
+
 ZTEST_SUITE(mux_api, NULL, NULL, NULL, NULL, NULL);

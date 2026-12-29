@@ -35,3 +35,25 @@ config TEST_MUX_DISCONNECT_CLEARS
 	  (e.g. AM13E2 Output/PWM XBAR). After disconnect, mux_state_get()
 	  must read back 0. Mutually exclusive with TEST_MUX_HAS_DISCONNECT
 	  gpio-emul enable-line semantics.
+
+config TEST_MUX_AM13E2_DRIVE_CONST
+	bool "AM13E2 input XBAR: read back DRIVE_HIGH / DRIVE_LOW states"
+	help
+	  Set for the AM13E2 input XBAR fixture. Sets the channel to the
+	  constant-level pseudo-pins AM13E2_XBAR_IN_DRIVE_HIGH and
+	  AM13E2_XBAR_IN_DRIVE_LOW and checks mux_state_get() reads them back.
+
+config TEST_MUX_AM13E2_INVERT_CHECK
+	bool "AM13E2 PWM XBAR: check PWMXBAROUTINVERT readback"
+	help
+	  Set for the AM13E2 PWM XBAR fixture with ti,invert-trips applied in
+	  the overlay. Reads PWMXBAROUTINVERT (offset 0x30) directly, since the
+	  mux API does not expose the invert register.
+
+config TEST_MUX_AM13E2_INVERT_EXPECT
+	hex "Expected PWMXBAROUTINVERT bits for the overlay's ti,invert-trips"
+	default 0x5
+	depends on TEST_MUX_AM13E2_INVERT_CHECK
+	help
+	  Bit (trip - 1) set for each trip in ti,invert-trips. Default 0x5
+	  matches ti,invert-trips = <1 3>.

@@ -1,0 +1,56 @@
+/*
+ * Copyright (c) 2026 Texas Instruments Incorporated
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * CMPSS2 high comparator on PA30 (U phase), CMPSS1 on PA27 (V), CMPSS0 on PA17 (W).
+ * The SDK syscfg uses the same pins. The HP mux codes (3, 2, 0) follow the port plan and are
+ * not confirmed by the SDK, see the report.
+ */
+
+&cmpss2 {
+	status = "okay";
+	cmpss2_h: comparator@0 {
+		status = "okay";
+		ti,sysctl = <&sysctl>;
+		ti,positive-input = <3>;
+		ti,ctrip-source = "filter";
+		ti,filter-samples = <8>;
+		ti,filter-threshold = <8>;
+		ti,invert-output;
+		ti,async-path;
+		ti,reference-level = <1800>;
+	};
+};
+
+&cmpss1 {
+	status = "okay";
+	cmpss1_h: comparator@0 {
+		status = "okay";
+		ti,sysctl = <&sysctl>;
+		ti,positive-input = <2>;
+		ti,ctrip-source = "filter";
+		ti,filter-samples = <8>;
+		ti,filter-threshold = <8>;
+		ti,invert-output;
+		ti,async-path;
+		ti,reference-level = <1800>;
+	};
+};
+
+&cmpss0 {
+	status = "okay";
+	cmpss0_h: comparator@0 {
+		status = "okay";
+		ti,sysctl = <&sysctl>;
+		ti,positive-input = <0>;
+		ti,ctrip-source = "filter";
+		ti,filter-samples = <8>;
+		ti,filter-threshold = <8>;
+		ti,invert-output;
+		ti,async-path;
+		ti,reference-level = <1800>;
+	};
+};

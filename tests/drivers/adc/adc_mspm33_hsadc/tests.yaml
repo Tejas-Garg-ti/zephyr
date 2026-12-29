@@ -1,0 +1,12 @@
+common:
+  tags:
+    - adc
+    - drivers
+  depends_on: adc
+  filter: dt_compat_enabled("ti,mspm33-hsadc")
+tests:
+  drivers.adc.mspm33_hsadc:
+    platform_allow:
+      - lp_am13e230
+    integration_platforms:
+      - lp_am13e230

@@ -21,7 +21,10 @@ LOG_MODULE_REGISTER(adc_mspm33_hsadc);
 #include <zephyr/drivers/clock_control/mspm0_clock_control.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
+#include <zephyr/drivers/adc/adc_mspm33_hsadc.h>
 #include <soc.h>
+
+#include <stddef.h>
 
 #define ADC_CONTEXT_USES_KERNEL_TIMER
 #include "adc_context.h"
@@ -62,7 +65,8 @@ LOG_MODULE_REGISTER(adc_mspm33_hsadc);
 
 /* adcintsel bits (INT1) */
 #define HSADC_ADCINTSEL_INT1SEL GENMASK(3, 0)
-#define HSADC_ADCINTSEL_INT1E   BIT(7)
+#define HSADC_ADCINTSEL_INT1CONT BIT(6)
+#define HSADC_ADCINTSEL_INT1E    BIT(7)
 
 /* adcintflg, adcintflgclr and adcintovfclr bits */
 #define HSADC_ADCINT1 BIT(0)
@@ -82,6 +86,7 @@ LOG_MODULE_REGISTER(adc_mspm33_hsadc);
 /* adcseqNconfig bits */
 #define HSADC_SEQCONFIG_ACQPS     GENMASK(7, 0)
 #define HSADC_SEQCONFIG_SEQSTART  GENMASK(18, 15)
+#define HSADC_SEQCONFIG_SAMPCAPRESETDISABLE BIT(9)
 #define HSADC_SEQCONFIG_SEQSWFRC  BIT(30)
 #define HSADC_SEQCONFIG_SEQENABLE BIT(31)
 
@@ -121,6 +126,17 @@ struct hsadc_channel_cfg {
 	bool configured;
 };
 
+/* Hardware-triggered sequencer, from a seq@N child node (N = 1..4 selects SEQn) */
+struct hsadc_hw_seq {
+	uint8_t channels[HSADC_MAX_SOCS];
+	uint8_t acqps;
+	uint8_t trigger;
+	uint8_t start_soc;
+	uint8_t num_soc;
+	bool sample_cap_reset;
+	bool enabled;
+};
+
 struct hsadc_data {
 	struct adc_context ctx;
 	const struct device *dev;
@@ -131,6 +147,7 @@ struct hsadc_data {
 	uint8_t num_seqs;
 	uint8_t num_socs;
 	uint8_t ref_mode;
+	bool busy;
 };
 
 struct hsadc_config {
@@ -140,9 +157,20 @@ struct hsadc_config {
 	void (*irq_cfg_func)(void);
 	const struct mspm0_sys_clock *clock_subsys;
 	const struct device *vref;
+	struct hsadc_hw_seq hw_seqs[HSADC_MAX_SEQS];
 	uint8_t prescale;
+	uint8_t prescale_field;
 	uint8_t num_channels;
+	uint8_t int1_sel;
+	bool int1_en;
+	bool int1_cont;
+	bool int1_late_pulse;
+	bool no_irq;
 };
+
+/* The vendor header reads base and result through a common prefix of this struct */
+BUILD_ASSERT(offsetof(struct hsadc_config, base) == offsetof(struct ti_hsadc_regs_cfg, base));
+BUILD_ASSERT(offsetof(struct hsadc_config, result) == offsetof(struct ti_hsadc_regs_cfg, result));
 
 /* Encode an acquisition window, in clock cycles, into the ACQPS field */
 static uint8_t hsadc_acqps_encode(uint32_t cycles)
@@ -228,6 +256,13 @@ static void hsadc_isr(const struct device *dev)
 		return;
 	}
 
+	/* Hardware-triggered sequences raise ADCINT1 with no read pending: only clear */
+	if (!data->busy) {
+		sys_write32(HSADC_ADCINT1, config->base + HSADC_ADCINTOVFCLR);
+		sys_write32(HSADC_ADCINT1, config->base + HSADC_ADCINTFLGCLR);
+		return;
+	}
+
 	for (i = 0; i < data->num_socs; i++) {
 		data->buffer[i] = sys_read16(config->result + HSADC_RESULT(i));
 	}
@@ -235,7 +270,21 @@ static void hsadc_isr(const struct device *dev)
 	sys_write32(HSADC_ADCINT1, config->base + HSADC_ADCINTOVFCLR);
 	sys_write32(HSADC_ADCINT1, config->base + HSADC_ADCINTFLGCLR);
 
+	data->busy = false;
 	adc_context_on_sampling_done(&data->ctx, dev);
+}
+
+static bool hsadc_hw_seq_in_use(const struct hsadc_config *config)
+{
+	uint8_t i;
+
+	for (i = 0; i < HSADC_MAX_SEQS; i++) {
+		if (config->hw_seqs[i].enabled) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 static void adc_context_start_sampling(struct adc_context *ctx)
@@ -246,6 +295,8 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 
 	sys_write32(HSADC_ADCINT1, config->base + HSADC_ADCINTOVFCLR);
 	sys_write32(HSADC_ADCINT1, config->base + HSADC_ADCINTFLGCLR);
+
+	data->busy = true;
 
 	/* All sequencers are forced together and run in priority order */
 	for (i = 0; i < data->num_seqs; i++) {
@@ -398,7 +449,9 @@ static int hsadc_config_sequence(const struct device *dev, const struct adc_sequ
 	sys_write32(FIELD_PREP(HSADC_ADCSEQCTL_SEQEND, soc - 1U), config->base + HSADC_ADCSEQCTL);
 
 	/* ADCINT1 is raised once the last SOC of the sequence has converted */
-	sys_write32(HSADC_ADCINTSEL_INT1E | FIELD_PREP(HSADC_ADCINTSEL_INT1SEL, soc - 1U),
+	sys_write32(HSADC_ADCINTSEL_INT1E |
+			    (config->int1_cont ? HSADC_ADCINTSEL_INT1CONT : 0U) |
+			    FIELD_PREP(HSADC_ADCINTSEL_INT1SEL, soc - 1U),
 		    config->base + HSADC_ADCINTSEL);
 
 	data->num_seqs = num_seqs;
@@ -410,9 +463,20 @@ static int hsadc_config_sequence(const struct device *dev, const struct adc_sequ
 static int hsadc_read_internal(const struct device *dev, const struct adc_sequence *sequence)
 {
 	struct hsadc_data *data = dev->data;
+	const struct hsadc_config *config = dev->config;
 	uint8_t ch_count = POPCOUNT(sequence->channels);
 	size_t exp_size;
 	int ret;
+
+	/* With ti,no-irq the application owns ADCINT1, so no completion can be signalled */
+	if (config->no_irq) {
+		return -ENOTSUP;
+	}
+
+	/* adc_read() rewrites SEQCONFIG and SOCCTL, which would clobber hardware sequences */
+	if (hsadc_hw_seq_in_use(config)) {
+		return -EBUSY;
+	}
 
 	if (sequence->resolution != HSADC_RESOLUTION) {
 		return -EINVAL;
@@ -476,10 +540,48 @@ static int hsadc_read_async(const struct device *dev, const struct adc_sequence 
 }
 #endif
 
+/* Program the hardware-triggered sequencers declared as seq@N children */
+static void hsadc_hw_seq_init(const struct device *dev)
+{
+	const struct hsadc_config *config = dev->config;
+	uint8_t end = 0U;
+	bool any = false;
+	uint8_t i;
+	uint8_t k;
+
+	for (i = 0; i < HSADC_MAX_SEQS; i++) {
+		const struct hsadc_hw_seq *seq = &config->hw_seqs[i];
+
+		if (!seq->enabled) {
+			continue;
+		}
+
+		for (k = 0; k < seq->num_soc; k++) {
+			sys_write32(FIELD_PREP(HSADC_ADCSOCCTL_CHSEL, seq->channels[k]),
+				    config->base + HSADC_ADCSOCCTL(seq->start_soc + k));
+		}
+
+		sys_write32(FIELD_PREP(HSADC_SEQCONFIG_ACQPS, seq->acqps) |
+				    FIELD_PREP(HSADC_SEQCONFIG_SEQSTART, seq->start_soc) |
+				    FIELD_PREP(HSADC_SEQCONFIG_TRIGSEL, seq->trigger) |
+				    (seq->sample_cap_reset ? 0U : HSADC_SEQCONFIG_SAMPCAPRESETDISABLE) |
+				    HSADC_SEQCONFIG_SEQENABLE,
+			    config->base + HSADC_ADCSEQCONFIG(i));
+
+		end = MAX(end, seq->start_soc + seq->num_soc - 1U);
+		any = true;
+	}
+
+	if (any) {
+		sys_write32(FIELD_PREP(HSADC_ADCSEQCTL_SEQEND, end), config->base + HSADC_ADCSEQCTL);
+	}
+}
+
 static int hsadc_init(const struct device *dev)
 {
 	struct hsadc_data *data = dev->data;
 	const struct hsadc_config *config = dev->config;
+	uint32_t intsel = 0U;
 	int ret;
 
 	data->dev = dev;
@@ -496,15 +598,33 @@ static int hsadc_init(const struct device *dev)
 		    config->base + HSADC_PWREN);
 	msp_delay_peripheral_startup();
 
-	sys_write32(FIELD_PREP(HSADC_ADCCTL2_PRESCALE, 2U * (config->prescale - 1U)),
+	sys_write32(FIELD_PREP(HSADC_ADCCTL2_PRESCALE, config->prescale_field),
 		    config->base + HSADC_ADCCTL2);
 
-	/* Interrupt at the end of the conversion, once the result is latched */
-	sys_write32(HSADC_ADCCTL1_INTPULSEPOS | HSADC_ADCCTL1_ADCPWDNZ,
+	/* INTPULSEPOS stays set unless ti,int1-late-pulse, matching the previous behaviour */
+	sys_write32((config->int1_late_pulse ? 0U : HSADC_ADCCTL1_INTPULSEPOS) |
+			    HSADC_ADCCTL1_ADCPWDNZ,
 		    config->base + HSADC_ADCCTL1);
 	k_busy_wait(HSADC_POWERUP_DELAY_US);
 
-	config->irq_cfg_func();
+	/* ADCINT1 source and mode are only written when set in devicetree */
+	if (config->int1_en) {
+		intsel |= HSADC_ADCINTSEL_INT1E |
+			  FIELD_PREP(HSADC_ADCINTSEL_INT1SEL, config->int1_sel);
+	}
+	if (config->int1_cont) {
+		intsel |= HSADC_ADCINTSEL_INT1CONT;
+	}
+	if (intsel != 0U) {
+		sys_write32(intsel, config->base + HSADC_ADCINTSEL);
+	}
+
+	hsadc_hw_seq_init(dev);
+
+	/* With ti,no-irq the application connects and enables ADCINT1 itself */
+	if (!config->no_irq) {
+		config->irq_cfg_func();
+	}
 
 	adc_context_unlock_unconditionally(&data->ctx);
 
@@ -527,11 +647,61 @@ static DEVICE_API(adc, hsadc_driver_api) = {
 	COND_CODE_1(DT_NODE_HAS_STATUS_OKAY(DT_INST_PHANDLE(inst, vref)),                          \
 		    (DEVICE_DT_GET(DT_INST_PHANDLE(inst, vref))), (NULL))
 
+/* Clock-prescale raw field: the ti,clk-prescale-raw value when present, else the classic
+ * ti,clk-prescale encoding (field = 2 * (prescale - 1)). A raw value n maps to the
+ * divider (n + 2) / 2, so raw 3 is /2.5 (see the PORTING_PLAN questions list).
+ */
+#define HSADC_PRESCALE_FIELD(inst)                                                                 \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, ti_clk_prescale_raw),                              \
+		    (DT_INST_PROP(inst, ti_clk_prescale_raw)),                                     \
+		    (2 * (DT_INST_PROP(inst, ti_clk_prescale) - 1)))
+
+/* Divider used for the minimum acquisition window (rounded up for half steps) */
+#define HSADC_PRESCALE_MIN(inst)                                                                   \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, ti_clk_prescale_raw),                              \
+		    ((DT_INST_PROP(inst, ti_clk_prescale_raw) + 3) / 2),                           \
+		    (DT_INST_PROP(inst, ti_clk_prescale)))
+
+/* seq@N child: reg selects the sequencer (SEQCONFIG(N)); only nodes with ti,trigger are
+ * hardware sequences, other children (channel@N) are ignored by the driver.
+ */
+#define HSADC_HW_SEQ_ENTRY(seq)                                                                    \
+	[DT_REG_ADDR(seq)] = {                                                                     \
+		.channels = {DT_FOREACH_PROP_ELEM_SEP(seq, ti_soc_channels,                        \
+						      HSADC_SOC_CH, (,))},                         \
+		.acqps = DT_PROP(seq, ti_acqps),                                                   \
+		.trigger = DT_PROP(seq, ti_trigger),                                               \
+		.start_soc = DT_PROP(seq, ti_start_soc),                                           \
+		.num_soc = DT_PROP(seq, ti_num_soc),                                               \
+		.sample_cap_reset = DT_PROP(seq, ti_sample_cap_reset),                             \
+		.enabled = true,                                                                   \
+	},
+
+#define HSADC_SOC_CH(seq, prop, idx) DT_PROP_BY_IDX(seq, prop, idx)
+
+#define HSADC_HW_SEQ_CHECK(seq)                                                                    \
+	BUILD_ASSERT(DT_REG_ADDR(seq) < HSADC_MAX_SEQS, "seq@N: N must be 0..3");                  \
+	BUILD_ASSERT(DT_PROP(seq, ti_num_soc) == DT_PROP_LEN(seq, ti_soc_channels),                \
+		     "ti,num-soc must match the length of ti,soc-channels");                       \
+	BUILD_ASSERT(DT_PROP(seq, ti_start_soc) + DT_PROP(seq, ti_num_soc) <= HSADC_MAX_SOCS,      \
+		     "seq@N: start-soc + num-soc exceeds 16 SOCs");
+
+/* Only child nodes that carry ti,trigger are hardware sequences */
+#define HSADC_HW_SEQ_ENTRY_OR_NONE(inst_seq)                                                       \
+	COND_CODE_1(DT_NODE_HAS_PROP(inst_seq, ti_trigger), (HSADC_HW_SEQ_ENTRY(inst_seq)), ())
+
+#define HSADC_HW_SEQ_CHECK_OR_NONE(inst_seq)                                                       \
+	COND_CODE_1(DT_NODE_HAS_PROP(inst_seq, ti_trigger), (HSADC_HW_SEQ_CHECK(inst_seq)), ())
+
 #define HSADC_INIT(inst)                                                                           \
 	PINCTRL_DT_INST_DEFINE(inst);                                                              \
                                                                                                    \
 	BUILD_ASSERT(DT_INST_PROP(inst, ti_num_channels) <= HSADC_CHANNEL_MAX,                     \
 		     "ti,num-channels exceeds the 32 channels of the ADC");                        \
+                                                                                                   \
+	BUILD_ASSERT(HSADC_PRESCALE_FIELD(inst) <= 15, "ti,clk-prescale-raw exceeds 4 bits");      \
+                                                                                                   \
+	DT_INST_FOREACH_CHILD_STATUS_OKAY(inst, HSADC_HW_SEQ_CHECK_OR_NONE)                        \
                                                                                                    \
 	static void hsadc_irq_cfg_##inst(void)                                                     \
 	{                                                                                          \
@@ -550,8 +720,15 @@ static DEVICE_API(adc, hsadc_driver_api) = {
 		.clock_subsys = &hsadc_clock_##inst,                                               \
 		.vref = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, vref),                             \
 				    (HSADC_VREF_DEV(inst)), (NULL)),                               \
-		.prescale = DT_INST_PROP(inst, ti_clk_prescale),                                   \
+		.hw_seqs = {DT_INST_FOREACH_CHILD_STATUS_OKAY(inst, HSADC_HW_SEQ_ENTRY_OR_NONE)},  \
+		.prescale = HSADC_PRESCALE_MIN(inst),                                              \
+		.prescale_field = HSADC_PRESCALE_FIELD(inst),                                      \
 		.num_channels = DT_INST_PROP(inst, ti_num_channels),                               \
+		.int1_sel = DT_INST_PROP_OR(inst, ti_int1_soc, 0),                                 \
+		.int1_en = DT_INST_NODE_HAS_PROP(inst, ti_int1_soc),                               \
+		.int1_cont = DT_INST_PROP(inst, ti_int1_continuous),                               \
+		.int1_late_pulse = DT_INST_PROP(inst, ti_int1_late_pulse),                         \
+		.no_irq = DT_INST_PROP(inst, ti_no_irq),                                           \
 	};                                                                                         \
                                                                                                    \
 	static struct hsadc_data hsadc_data_##inst = {                                             \
