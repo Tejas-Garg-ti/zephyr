@@ -1,0 +1,61 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Timing test: MCPWM4 SOCA triggers ADC0 seq0 at 50 kHz. ADC0 uses ti,no-irq,
+ * so the test connects IRQ 8 itself and counts INT1 events.
+ */
+
+#include <dt-bindings/adc/adc.h>
+
+&vref0 {
+	regulator-uv = <3300000>;
+	status = "okay";
+};
+
+&mcpwm4 {
+	status = "okay";
+	pinctrl-0 = <&mcpwm4_1a_pb3 &mcpwm4_1b_pa7 &mcpwm4_2a_pb1 &mcpwm4_2b_pa2
+		     &mcpwm4_3a_pb2 &mcpwm4_3b_pa25>;
+	pinctrl-names = "default";
+	symmetric;
+	ti,soca-source = <8>;
+	ti,soca-prescale = <1>;
+	ti,cmpc = <50>;
+	ti,aq-zro = "high";
+	ti,aq-cau = "low";
+	ti,aq-cbu = "high";
+	ti,aq-cbd = "low";
+};
+
+&adc0 {
+	vref = <&vref0>;
+	ti,clk-prescale-raw = <3>;
+	ti,no-irq;
+	ti,int1-soc = <1>;
+	ti,int1-continuous;
+	pinctrl-0 = <&analog_pa28 /* ADC0.11 */>;
+	pinctrl-names = "default";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	channel@b {
+		reg = <11>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_NANOSECONDS, 40)>;
+		zephyr,resolution = <12>;
+	};
+
+	seq@0 {
+		compatible = "ti,mspm33-hsadc-seq";
+		reg = <0>;
+		ti,trigger = <22>;
+		ti,acqps = <18>;
+		ti,sample-cap-reset;
+		ti,start-soc = <0>;
+		ti,num-soc = <2>;
+		ti,soc-channels = <11 11>;
+	};
+};

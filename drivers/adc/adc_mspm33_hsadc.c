@@ -693,6 +693,27 @@ static DEVICE_API(adc, hsadc_driver_api) = {
 #define HSADC_HW_SEQ_CHECK_OR_NONE(inst_seq)                                                       \
 	COND_CODE_1(DT_NODE_HAS_PROP(inst_seq, ti_trigger), (HSADC_HW_SEQ_CHECK(inst_seq)), ())
 
+/*
+ * ZEPHYR-PORT: with ti,no-irq the driver must not register ADCINT1 at all (the
+ * application connects it). IRQ_CONNECT is a build-time ISR table entry, so the
+ * registration is compiled out, not skipped at runtime.
+ */
+#define HSADC_IRQ_CFG_NAME(inst) hsadc_irq_cfg_##inst
+#define HSADC_IRQ_CFG_BODY(inst)                                                                   \
+	static void HSADC_IRQ_CFG_NAME(inst)(void)                                                 \
+	{                                                                                          \
+		IRQ_CONNECT(DT_INST_IRQN(inst), DT_INST_IRQ(inst, priority), hsadc_isr,            \
+			    DEVICE_DT_INST_GET(inst), 0);                                          \
+		irq_enable(DT_INST_IRQN(inst));                                                    \
+	}
+#define HSADC_IRQ_CFG_DEFINE_YES(inst) HSADC_IRQ_CFG_BODY(inst)
+#define HSADC_IRQ_CFG_DEFINE_NO(inst)
+#define HSADC_IRQ_CFG_DEFINE(inst)                                                                 \
+	COND_CODE_1(DT_INST_PROP(inst, ti_no_irq), (HSADC_IRQ_CFG_DEFINE_NO(inst)),                \
+		    (HSADC_IRQ_CFG_DEFINE_YES(inst)))
+#define HSADC_IRQ_CFG_FUNC(inst)                                                                   \
+	COND_CODE_1(DT_INST_PROP(inst, ti_no_irq), (NULL), (HSADC_IRQ_CFG_NAME(inst)))
+
 #define HSADC_INIT(inst)                                                                           \
 	PINCTRL_DT_INST_DEFINE(inst);                                                              \
                                                                                                    \
@@ -703,12 +724,7 @@ static DEVICE_API(adc, hsadc_driver_api) = {
                                                                                                    \
 	DT_INST_FOREACH_CHILD_STATUS_OKAY(inst, HSADC_HW_SEQ_CHECK_OR_NONE)                        \
                                                                                                    \
-	static void hsadc_irq_cfg_##inst(void)                                                     \
-	{                                                                                          \
-		IRQ_CONNECT(DT_INST_IRQN(inst), DT_INST_IRQ(inst, priority), hsadc_isr,            \
-			    DEVICE_DT_INST_GET(inst), 0);                                          \
-		irq_enable(DT_INST_IRQN(inst));                                                    \
-	}                                                                                          \
+	HSADC_IRQ_CFG_DEFINE(inst)                                                                 \
                                                                                                    \
 	static const struct mspm0_sys_clock hsadc_clock_##inst = MSPM0_CLOCK_SUBSYS_FN(inst);      \
                                                                                                    \
@@ -716,7 +732,7 @@ static DEVICE_API(adc, hsadc_driver_api) = {
 		.base = DT_INST_REG_ADDR_BY_NAME(inst, ctrl),                                      \
 		.result = DT_INST_REG_ADDR_BY_NAME(inst, result),                                  \
 		.pinctrl = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                                   \
-		.irq_cfg_func = hsadc_irq_cfg_##inst,                                              \
+		.irq_cfg_func = HSADC_IRQ_CFG_FUNC(inst),                                          \
 		.clock_subsys = &hsadc_clock_##inst,                                               \
 		.vref = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, vref),                             \
 				    (HSADC_VREF_DEV(inst)), (NULL)),                               \
