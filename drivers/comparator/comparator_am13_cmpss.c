@@ -301,6 +301,8 @@ static int comparator_am13_cmpss_configure(const struct device *dev)
 		       (FIELD_PREP(CMPSS_COMPCTL_CTRIPSEL, config->ctrip_sel) |
 			FIELD_PREP(CMPSS_COMPCTL_CTRIPOUTSEL, config->ctripout_sel))
 			       << shift);
+
+	return 0;
 }
 
 static int comparator_am13_cmpss_init(const struct device *dev)

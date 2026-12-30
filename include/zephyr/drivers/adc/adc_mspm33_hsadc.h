@@ -61,7 +61,9 @@ static inline uint16_t ti_hsadc_result_raw(const struct device *dev, uint8_t soc
 {
 	const struct ti_hsadc_regs_cfg *cfg = dev->config;
 
-	return sys_read16(cfg->result + TI_HSADC_RESULT(soc));
+	/* ZEPHYR-PORT: plain volatile access keeps this header independent of the
+	 * sys_io.h declaration order (sys_read16 clashed when pulled in via gpio.h). */
+	return *(volatile uint16_t *)(cfg->result + TI_HSADC_RESULT(soc));
 }
 
 /**
@@ -78,8 +80,8 @@ static inline void ti_hsadc_int_clear(const struct device *dev, uint8_t intn)
 
 	__ASSERT(intn >= 1U && intn <= 4U, "ADCINT number out of range: %u", intn);
 
-	sys_write32(bit, cfg->base + TI_HSADC_ADCINTOVFCLR);
-	sys_write32(bit, cfg->base + TI_HSADC_ADCINTFLGCLR);
+	*(volatile uint32_t *)(cfg->base + TI_HSADC_ADCINTOVFCLR) = bit;
+	*(volatile uint32_t *)(cfg->base + TI_HSADC_ADCINTFLGCLR) = bit;
 }
 
 #ifdef __cplusplus
