@@ -1023,6 +1023,20 @@ int ti_mcpwm_tb_run(const struct device *dev)
 
 	regs = DEV_REGS(dev);
 	data = DEV_DATA(dev);
+
+	/* The time base counter only advances when TBCLKSYNC is set. Acquire it here, not only
+	 * when a channel output is enabled, so a time base started without outputs (e.g. the
+	 * FOC offset-calibration stage that needs SOCA/ADC) still runs. Shares tbclk_held with
+	 * enable/disable_channel so the refcount stays balanced. */
+	if (!data->tbclk_held) {
+		int err = ti_mcpwm_tbclk_acquire(DEV_CFG(dev));
+
+		if (err != 0) {
+			return err;
+		}
+		data->tbclk_held = true;
+	}
+
 	mode = data->symmetric ? TI_MCPWM_TBCTL_CTRMODE_UP_DOWN : TI_MCPWM_TBCTL_CTRMODE_UP;
 	regs->TBCTL = (regs->TBCTL & ~TI_MCPWM_TBCTL_CTRMODE) | FIELD_PREP(TI_MCPWM_TBCTL_CTRMODE, mode);
 	return 0;
